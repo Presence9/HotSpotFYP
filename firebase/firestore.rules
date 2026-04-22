@@ -1,0 +1,71 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAuth() { return request.auth != null; }
+    function self()   { return request.auth.uid; }
+
+    // ---------- users/{uid} ----------
+    match /users/{uid} {
+      allow read:   if isAuth();
+      allow create: if isAuth() && request.auth.uid == uid;
+      allow update: if isAuth() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    // ---------- venues/{venueId} ----------
+    match /venues/{venueId} {
+      allow read: if isAuth();
+
+      // Any authenticated user can create a venue and must claim themselves
+      // as owner. account_type is a UI-level concept in this build.
+      allow create: if isAuth()
+        && request.resource.data.owner_uid == self();
+
+      // Updates allowed when any of:
+      //   1. The signed-in user already owns the venue.
+      //   2. The update is strictly bumping live occupancy/status counters
+      //      (any authenticated user can do this via check-in/check-out).
+      //   3. Claim path: the venue is currently unowned (owner_uid null or
+      //      missing) and the update only sets owner_uid to the caller.
+      allow update: if isAuth() && (
+        resource.data.get('owner_uid', '') == self()
+        ||
+        request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['occupancy', 'current_checkins', 'status', 'last_updated'])
+        ||
+        (
+          resource.data.get('owner_uid', null) == null
+          && request.resource.data.owner_uid == self()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['owner_uid'])
+        )
+      );
+
+      allow delete: if isAuth() && resource.data.get('owner_uid', '') == self();
+
+      // ---------- venues/{venueId}/reviews/{reviewerId} ----------
+      match /reviews/{reviewerId} {
+        allow read:   if isAuth();
+        allow create: if isAuth() && reviewerId == self()
+                        && request.resource.data.rating is int
+                        && request.resource.data.rating >= 1
+                        && request.resource.data.rating <= 5;
+        allow update: if isAuth() && reviewerId == self();
+        allow delete: if isAuth() && reviewerId == self();
+      }
+    }
+
+    // ---------- checkins/{id} ----------
+    match /checkins/{id} {
+      allow read:   if isAuth();
+      allow create: if isAuth() && request.resource.data.user_id == self();
+      allow update: if isAuth() && resource.data.user_id == self();
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

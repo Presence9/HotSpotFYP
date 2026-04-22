@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="Real-time occupancy tracking for venues" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>HotSpot</title>
+  <!-- Apply saved/system theme BEFORE stylesheets run to avoid a flash of
+       the wrong theme. theme.js is intentionally loaded synchronously. -->
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="skeletons.css" />
+  <!-- defer: do not block first paint; analytics checks window.Chart when needed -->
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-content">
+      <h1><a href="/" data-route>🔥 HotSpot</a></h1>
+      <nav id="main-nav" style="display:none;">
+        <a href="/dashboard" data-route>🗺️ Map</a>
+        <a href="/my-venues" data-route data-role="business" style="display:none;">🏪 My Venues</a>
+        <a href="/analytics" data-route>📈 Analytics</a>
+        <a href="/profile" data-route>👤 Profile</a>
+        <a href="/settings" data-route>⚙️ Settings</a>
+        <button id="logout-btn" class="nav-btn" aria-label="Sign out">Logout</button>
+      </nav>
+      <button id="theme-toggle" class="theme-toggle" aria-label="Toggle theme" title="Toggle theme (Auto / Light / Dark)">
+        <span class="theme-toggle__icon" aria-hidden="true">🖥️</span>
+        <span class="theme-toggle__label">Auto</span>
+      </button>
+      <button id="mobile-menu-toggle" class="mobile-menu-btn" aria-label="Toggle menu" style="display:none;">☰</button>
+    </div>
+  </header>
+
+  <!-- Onboarding modal: shown when a signed-in user has no account_type yet -->
+  <div id="onboarding-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+    <div class="modal-card onboarding-card">
+      <div id="onboarding-step-role" class="onboarding-step">
+        <h2 id="onboarding-title">Welcome to HotSpot</h2>
+        <p class="onboarding-subtitle">How do you want to use HotSpot?</p>
+        <div class="role-tiles">
+          <button type="button" class="role-tile" data-role="consumer">
+            <div class="role-tile-icon">🔥</div>
+            <div class="role-tile-title">I'm a visitor</div>
+            <div class="role-tile-desc">Find venues near you and see live occupancy before you go.</div>
+          </button>
+          <button type="button" class="role-tile" data-role="business">
+            <div class="role-tile-icon">🏢</div>
+            <div class="role-tile-title">I run a venue</div>
+            <div class="role-tile-desc">List your venue and see check-in analytics for your locations.</div>
+          </button>
+        </div>
+        <p class="onboarding-hint">You can change this later in Settings.</p>
+      </div>
+
+      <form id="onboarding-step-business" class="onboarding-step" style="display:none;">
+        <h2>Tell us about your business</h2>
+        <p class="onboarding-subtitle">We'll use this to set up your owner profile.</p>
+        <label class="onboarding-field">
+          <span>Business name</span>
+          <input type="text" name="business_name" required maxlength="100" autocomplete="organization" />
+        </label>
+        <label class="onboarding-field">
+          <span>Contact email</span>
+          <input type="email" name="contact_email" required maxlength="120" autocomplete="email" />
+        </label>
+        <label class="onboarding-field">
+          <span>Website <span class="onboarding-optional">(optional)</span></span>
+          <input type="url" name="website" maxlength="200" autocomplete="url" placeholder="https://" />
+        </label>
+        <div class="onboarding-actions">
+          <button type="button" class="secondary" data-onboarding-back>Back</button>
+          <button type="submit" class="primary">Finish</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Venue form modal (create or edit; business owners only) -->
+  <div id="venue-form-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="venue-form-title">
+    <div class="modal-card venue-form-card">
+      <form id="venue-form" novalidate>
+        <h2 id="venue-form-title">Add venue</h2>
+        <p class="onboarding-subtitle">Tell visitors where they can find you.</p>
+
+        <label class="onboarding-field">
+          <span>Name</span>
+          <input type="text" name="name" required maxlength="120" autocomplete="organization" />
+        </label>
+
+        <label class="onboarding-field">
+          <span>Type</span>
+          <select name="type">
+            <option value="Cafe">Cafe</option>
+            <option value="Restaurant">Restaurant</option>
+            <option value="Bar">Bar</option>
+            <option value="Club">Club</option>
+            <option value="Gym">Gym</option>
+            <option value="Library">Library</option>
+            <option value="Shop">Shop</option>
+            <option value="Other">Other</option>
+          </select>
+        </label>
+
+        <label class="onboarding-field">
+          <span>Search by address or place <span class="onboarding-optional">(optional)</span></span>
+          <div id="venue-form-places" class="venue-form-places"></div>
+          <small class="onboarding-hint-inline">Picking a suggestion will auto-fill the address and coordinates below.</small>
+        </label>
+
+        <label class="onboarding-field">
+          <span>Address <span class="onboarding-optional">(shown to visitors)</span></span>
+          <input type="text" name="address" maxlength="200" autocomplete="street-address" />
+        </label>
+
+        <div class="venue-form-row">
+          <label class="onboarding-field">
+            <span>Latitude</span>
+            <input type="number" name="lat" required step="0.0001" min="-90" max="90" inputmode="decimal" />
+          </label>
+          <label class="onboarding-field">
+            <span>Longitude</span>
+            <input type="number" name="lng" required step="0.0001" min="-180" max="180" inputmode="decimal" />
+          </label>
+        </div>
+        <button type="button" id="venue-form-locate" class="secondary venue-form-locate-btn">Use my current location</button>
+
+        <label class="onboarding-field">
+          <span>Capacity</span>
+          <input type="number" name="capacity" required min="1" max="100000" step="1" inputmode="numeric" />
+        </label>
+
+        <div class="onboarding-actions">
+          <button type="button" class="secondary" data-venue-form-cancel>Cancel</button>
+          <button type="submit" class="primary" data-venue-form-submit>Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Delete confirm modal -->
+  <div id="venue-delete-modal" class="modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="venue-delete-title">
+    <div class="modal-card venue-delete-card">
+      <h2 id="venue-delete-title">Delete venue?</h2>
+      <p class="onboarding-subtitle" id="venue-delete-body">This venue will be removed from the map. Past check-ins are kept as history.</p>
+      <div class="onboarding-actions">
+        <button type="button" class="secondary" data-venue-delete-cancel>Cancel</button>
+        <button type="button" class="primary danger" data-venue-delete-confirm>Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Navigation overlay for mobile -->
+  <nav id="mobile-nav" class="mobile-nav" style="display:none;">
+    <a href="/dashboard" data-route>🗺️ Map</a>
+    <a href="/my-venues" data-route data-role="business" style="display:none;">🏪 My Venues</a>
+    <a href="/analytics" data-route>📈 Analytics</a>
+    <a href="/profile" data-route>👤 Profile</a>
+    <a href="/settings" data-route>⚙️ Settings</a>
+    <a href="/help" data-route>❓ Help</a>
+    <button id="mobile-logout-btn" class="nav-btn">Logout</button>
+  </nav>
+
+  <main>
+    <!-- Landing/Home Page -->
+    <div id="page-home" class="page" style="display:block;">
+      <section class="hero">
+        <div class="hero-content">
+          <h2>Track Venue Occupancy in Real-Time</h2>
+          <p class="hero-subtitle">Know before you go. See live occupancy data for venues near you.</p>
+          <div class="hero-cta-row">
+            <button type="button" id="home-login-btn" class="cta-button">Get Started</button>
+            <a href="/help" data-route class="cta-button cta-button--outline">Help</a>
+          </div>
+          <p class="hero-hint"><strong>Get Started</strong> signs you in with Google and opens the map. <strong>Help</strong> works without signing in. The feature cards below are informational only.</p>
+        </div>
+        <div class="hero-features">
+          <div class="feature-card">
+            <div class="feature-icon">🗺️</div>
+            <h3>Interactive Map</h3>
+            <p>Explore venues with real-time occupancy markers</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🔥</div>
+            <h3>Heatmap View</h3>
+            <p>Visualize occupancy density across areas</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">📊</div>
+            <h3>Live Updates</h3>
+            <p>Get instant updates on venue occupancy</p>
+          </div>
+          <div class="feature-card">
+            <div class="feature-icon">🏆</div>
+            <h3>Leaderboards</h3>
+            <p>See top visitors and activity feeds</p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Dashboard/Map Page -->
+    <div id="page-dashboard" class="page" style="display:none;">
+      <div id="controls" role="toolbar" aria-label="Map controls">
+        <div class="controls-row controls-row--primary">
+          <div class="search-wrapper">
+            <span class="search-icon" aria-hidden="true">🔍</span>
+            <input type="text" id="venue-search" placeholder="Search venues by name, type, or address..."
+                   aria-label="Search venues by name, type, or address"
+                   autocomplete="off" />
+            <button type="button" id="venue-search-clear" class="search-clear-btn"
+                    aria-label="Clear search" style="display:none;">✕</button>
+            <div id="filter-results-list" class="filter-results-list" role="listbox"
+                 aria-label="Matching venues" hidden></div>
+          </div>
+          <button id="near-me-btn" class="secondary" aria-label="Find venues near me">
+            <span aria-hidden="true">📍</span> Near Me
+          </button>
+          <button id="toggle-heatmap" aria-pressed="true">Hide Heatmap</button>
+        </div>
+
+        <div class="controls-row controls-row--chips">
+          <div class="filter-chip-group" role="group" aria-label="Filter by venue type">
+            <span class="filter-chip-label">Type:</span>
+            <button class="filter-btn filter-btn--type active" data-type="All">All</button>
+            <button class="filter-btn filter-btn--type" data-type="Pub">🍺 Pub</button>
+            <button class="filter-btn filter-btn--type" data-type="Cafe">☕ Cafe</button>
+            <button class="filter-btn filter-btn--type" data-type="Restaurant">🍽️ Restaurant</button>
+          </div>
+
+          <div class="filter-chip-group" role="group" aria-label="Filter by status">
+            <span class="filter-chip-label">Status:</span>
+            <button id="filter-quiet" class="filter-btn filter-btn--status" data-status="Quiet">Quiet</button>
+            <button id="filter-moderate" class="filter-btn filter-btn--status" data-status="Moderate">Moderate</button>
+            <button id="filter-busy" class="filter-btn filter-btn--status" data-status="Busy">Busy</button>
+            <button id="filter-full" class="filter-btn filter-btn--status" data-status="Full">Full</button>
+          </div>
+
+          <div class="filter-meta">
+            <span id="filter-result-count" class="filter-result-count" aria-live="polite"></span>
+            <button id="clear-filters" class="secondary" style="display:none;">Clear Filters</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="map" role="application" aria-label="Interactive map showing venue locations and occupancy"></div>
+
+      <div id="sidebars">
+        <div id="activityFeed" class="card">
+          <h3>🕒 Live Activity Feed</h3>
+          <ul id="feedList"></ul>
+        </div>
+
+        <div id="leaderboard" class="card">
+          <h3>🏆 Top Visitors</h3>
+          <ol id="leaderboardList"></ol>
+        </div>
+
+        <div id="favorites-card" class="card" style="display:none;">
+          <h3>⭐ My Favorites</h3>
+          <ul id="favoritesList" class="favorites-list"></ul>
+          <div id="favoritesEmpty" class="empty-state">
+            <div class="empty-state-icon">☆</div>
+            <div class="empty-state-message">
+              No favorites yet. Tap a marker on the map and hit <strong>☆ Favorite</strong> to save one.
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Venue Detail Page -->
+    <div id="page-venue" class="page" style="display:none;">
+      <div class="page-header">
+        <button id="venue-back-btn" class="back-button">← Back</button>
+        <h2 id="venue-detail-title">Venue Details</h2>
+      </div>
+      <div id="venue-detail-content" class="venue-detail">
+        <div class="venue-info-card card">
+          <div id="venue-loading" class="loader" style="display:none;"></div>
+          <div id="venue-main-info"></div>
+        </div>
+        <div class="venue-stats card">
+          <h3>Statistics</h3>
+          <div id="venue-stats-content"></div>
+        </div>
+        <div class="venue-trend card" id="venue-trend-card" style="display:none;">
+          <h3>Check-ins, last 24 hours</h3>
+          <div id="venue-trend-content"></div>
+        </div>
+        <div class="venue-reviews card">
+          <h3>Ratings &amp; Reviews</h3>
+          <div id="venue-reviews-content"></div>
+        </div>
+        <div class="venue-checkins card">
+          <h3>Recent Check-ins</h3>
+          <ul id="venue-checkins-list"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- User Profile Page -->
+    <div id="page-profile" class="page" style="display:none;">
+      <div class="page-header">
+        <button type="button" class="back-button back-to-map-btn" aria-label="Back to Map">← Back</button>
+        <h2>My Profile</h2>
+      </div>
+      <div id="profile-content" class="profile-content">
+        <div class="profile-card card">
+          <div id="profile-info"></div>
+        </div>
+        <div class="profile-stats card">
+          <h3>My Statistics</h3>
+          <div id="profile-stats-content"></div>
+        </div>
+        <div class="profile-history card">
+          <h3>Recent Activity</h3>
+          <ul id="profile-history-list"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Page -->
+    <div id="page-settings" class="page" style="display:none;">
+      <div class="page-header">
+        <button type="button" class="back-button back-to-map-btn" aria-label="Back to Map">← Back</button>
+        <h2>Settings</h2>
+      </div>
+      <div class="settings-content">
+        <div class="settings-section card">
+          <h3>Account Settings</h3>
+          <div id="settings-account"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- My Venues Page (business owners only) -->
+    <div id="page-my-venues" class="page" style="display:none;">
+      <div class="page-header">
+        <button type="button" class="back-button back-to-map-btn" aria-label="Back to Map">← Back</button>
+        <h2>My Venues</h2>
+        <button type="button" id="my-venues-add-btn" class="primary">+ Add Venue</button>
+      </div>
+      <div id="my-venues-content" class="my-venues-content">
+        <div id="my-venues-empty" class="my-venues-empty" style="display:none;">
+          <div class="my-venues-empty-icon">🏪</div>
+          <h3>No venues yet</h3>
+          <p>Add your first venue so visitors can find it on the map and check in.</p>
+          <button type="button" id="my-venues-empty-add-btn" class="primary">Add your first venue</button>
+        </div>
+        <div id="my-venues-grid" class="my-venues-grid"></div>
+      </div>
+    </div>
+
+    <!-- Analytics Page -->
+    <div id="page-analytics" class="page" style="display:none;">
+      <div class="page-header">
+        <button type="button" class="back-button back-to-map-btn" aria-label="Back to Map">← Back</button>
+        <h2>Analytics &amp; Insights</h2>
+      </div>
+      <p class="analytics-subtitle">Your check-in activity.</p>
+      <div class="analytics-stats">
+        <div class="analytics-stat card">
+          <div class="analytics-stat__value" id="analytics-stat-checkins">–</div>
+          <div class="analytics-stat__label">Check-ins this week</div>
+        </div>
+        <div class="analytics-stat card">
+          <div class="analytics-stat__value" id="analytics-stat-venues">–</div>
+          <div class="analytics-stat__label">Unique venues visited</div>
+        </div>
+        <div class="analytics-stat card">
+          <div class="analytics-stat__value" id="analytics-stat-favorite">–</div>
+          <div class="analytics-stat__label">Most-visited venue</div>
+        </div>
+      </div>
+      <div class="analytics-chart card">
+        <h3>Check-ins by day</h3>
+        <div class="analytics-chart-canvas-wrap">
+          <canvas id="analytics-chart-canvas"></canvas>
+        </div>
+        <p id="analytics-chart-empty" class="analytics-empty" style="display:none;">
+          No check-ins in the last 7 days yet.
+        </p>
+      </div>
+      <div class="analytics-chart card">
+        <h3>When you go out</h3>
+        <p class="analytics-subtitle analytics-subtitle--inline">
+          Day of week vs. hour of day, based on all your check-ins.
+        </p>
+        <div id="analytics-heatmap" class="analytics-heatmap"></div>
+        <p id="analytics-heatmap-empty" class="analytics-empty" style="display:none;">
+          No check-ins yet — your pattern will appear here once you have some.
+        </p>
+      </div>
+    </div>
+
+    <!-- Help/About Page -->
+    <div id="page-help" class="page" style="display:none;">
+      <div class="page-header">
+        <button type="button" class="back-button back-to-map-btn" aria-label="Back to Map">← Back</button>
+        <h2>Help & About</h2>
+      </div>
+      <div class="help-content">
+        <div class="help-section card">
+          <h3>Getting Started</h3>
+          <div class="help-content-text">
+            <p><strong>1. Sign In:</strong> Use your Google account to sign in and start tracking occupancy.</p>
+            <p><strong>2. Explore the Map:</strong> View venues on the interactive map with real-time occupancy data.</p>
+            <p><strong>3. Check In:</strong> Click on a venue marker to check in and help others know the occupancy.</p>
+            <p><strong>4. Filter & Search:</strong> Use the search bar and filters to find venues by name or occupancy level.</p>
+          </div>
+        </div>
+        <div class="help-section card">
+          <h3>FAQ</h3>
+          <div class="faq-list">
+            <div class="faq-item">
+              <h4>How is occupancy calculated?</h4>
+              <p>Occupancy is calculated based on active check-ins at each venue. Users who have checked in but not checked out are counted.</p>
+            </div>
+            <div class="faq-item">
+              <h4>Can I check in at multiple venues?</h4>
+              <p>Yes, but you can only be checked in at one venue at a time. Checking in at a new venue will automatically check you out of the previous one.</p>
+            </div>
+            <div class="faq-item">
+              <h4>Is my data private?</h4>
+              <p>Yes, your personal information is protected. Only your display name and check-in activity (if public) are visible to others.</p>
+            </div>
+          </div>
+        </div>
+        <div class="help-section card">
+          <h3>About</h3>
+          <div class="help-content-text">
+            <p>HotSpot is a real-time venue occupancy tracking application built with Firebase, Google Maps, and modern web technologies.</p>
+            <p><strong>Version:</strong> 1.0.0</p>
+            <p><strong>Made with ❤️</strong> for helping people make informed decisions about venue visits.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 404 Page -->
+    <div id="page-404" class="page" style="display:none;">
+      <div class="error-page">
+        <h2>404</h2>
+        <p>Page not found</p>
+        <a href="/" data-route class="button">Go Home</a>
+      </div>
+    </div>
+  </main>
+
+  <!-- Configuration -->
+  <script src="config.js"></script>
+  <script src="utils.js"></script>
+  <script src="geo-util.js"></script>
+  <script src="api.js"></script>
+  <script src="favorites.js"></script>
+  <script src="reviews.js"></script>
+  <script src="map.js"></script>
+  <script src="pages.js"></script>
+  <script src="keyboard.js"></script>
+  <script src="router.js"></script>
+  
+  <!-- Firebase + App script -->
+  <script type="module" src="script.js"></script>
+
+  <!-- Google Maps is loaded by script.js (module) after initMap is defined to avoid callback race -->
+  
+  <script>
+    // Theme Toggle — cycles system -> light -> dark -> system
+    const themeToggle = document.getElementById('theme-toggle');
+    if (themeToggle && window.themeManager) {
+      const iconEl = themeToggle.querySelector('.theme-toggle__icon');
+      const labelEl = themeToggle.querySelector('.theme-toggle__label');
+      const updateToggleUI = () => {
+        const pref = window.themeManager.preference;
+        const eff = window.themeManager.effective;
+        const map = {
+          system: { icon: '🖥️', label: 'Auto' },
+          light:  { icon: '☀️', label: 'Light' },
+          dark:   { icon: '🌙', label: 'Dark' }
+        };
+        const m = map[pref] || map.system;
+        if (iconEl) iconEl.textContent = m.icon;
+        if (labelEl) labelEl.textContent = m.label;
+        themeToggle.setAttribute('aria-label',
+          `Theme: ${m.label}${pref === 'system' ? ` (currently ${eff})` : ''}. Click to change.`);
+        themeToggle.dataset.themePref = pref;
+      };
+      updateToggleUI();
+      themeToggle.addEventListener('click', () => {
+        window.themeManager.toggle();
+        updateToggleUI();
+      });
+      window.themeManager.onChange(updateToggleUI);
+    }
+
+    // Mobile menu toggle
+    const mobileMenuToggle = document.getElementById('mobile-menu-toggle');
+    const mobileNav = document.getElementById('mobile-nav');
+    
+    if (mobileMenuToggle && mobileNav) {
+      mobileMenuToggle.addEventListener('click', () => {
+        mobileNav.style.display = mobileNav.style.display === 'none' ? 'block' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>

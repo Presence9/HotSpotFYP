@@ -1,0 +1,9 @@
+# HotSpot backend (optional Flask API + seed_venues.py)
+# Pinned to the exact versions used during development so installs are
+# reproducible for the grader. Verified working on Python 3.10+.
+
+flask==3.1.3
+flask-cors==6.0.2
+flask-limiter==4.1.1
+firebase-admin==7.2.0
+google-cloud-firestore==2.23.0
