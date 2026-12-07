@@ -4,6 +4,8 @@ HotSpot is a real-time venue occupancy tracker. Users sign in with Google, see l
 
 The application is a static single-page app that talks directly to Firebase (Firestore + Auth) over the client SDK. An optional Flask backend is included for server-side tooling (seeding, bulk reads), but is **not required** for the frontend to run.
 
+> **Security status:** This is an academic prototype, not a production-ready service. A code-level security review identified issues around client-controlled occupancy updates and unauthenticated optional Flask API routes. See [SECURITY.md](SECURITY.md) for findings and recommended fixes before any public deployment.
+
 ---
 
 ## 1. Architecture
